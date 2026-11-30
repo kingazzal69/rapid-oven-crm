@@ -575,6 +575,8 @@
   .jcrgrid label{display:flex;align-items:center;justify-content:center;height:44px;cursor:pointer}
   .jcrgrid input{width:22px;height:22px;margin:0;cursor:pointer}
   .jcrgrid .mx{width:46px;height:36px;box-sizing:border-box;justify-self:end;text-align:center;font:inherit;font-weight:800;font-size:15px;border:1.5px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);padding:0}
+  .jcrgrid .tot{align-self:stretch;display:flex;align-items:center;justify-content:center;min-height:40px;margin-top:4px;border-top:1.5px solid var(--line);font-weight:800;font-size:15px}
+  .jcrgrid .n.tot{justify-content:flex-start;font-size:13px;color:var(--muted)}
   .jcrnote{font-size:12.5px;color:var(--muted);margin-top:6px}
   /* Month label between day chips (the strip runs about two months ahead) */
   .jcmon{flex:0 0 auto;align-self:stretch;display:flex;align-items:center;justify-content:center;padding:0 4px;font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--accent-dark);writing-mode:vertical-rl;transform:rotate(180deg)}
@@ -2921,7 +2923,9 @@ function jcFreeSlotIdx(jobs,name,date){
   return JC_SLOTS.map((_,i)=>i).filter(i=>!jcInSlot(jobs,name,i).length).slice(0,room);
 }
 // Day totals are overall: every job booked that day (unassigned included) against the combined capacity of the staff rostered on.
-function jcDayCap(date){return jcRoster[new Date(date+'T00:00:00').getDay()].reduce((a,k)=>a+jcCapFor(k),0);}
+// One weekday's capacity (0=Sun … 6=Sat): the Max jobs of everyone ticked for that day, added up. Also the Roster box's Total row.
+const jcWdCap=d=>jcRoster[d].reduce((a,k)=>a+jcCapFor(k),0);
+function jcDayCap(date){return jcWdCap(new Date(date+'T00:00:00').getDay());}
 function jcDayFree(jobs,date){return Math.max(0,jcDayCap(date)-jobs.length);}
 function jcBookedLine(jobs,name,date){
   const n=jobs.filter(j=>jcWho(j)===name).length;
@@ -2994,11 +2998,18 @@ function renderJcRoster(){
     +JC_ALL.map((k,i)=>`<div class="n">${esc(names[i].split(/\s+/)[0])}</div>`
       +order.map(d=>`<label><input type="checkbox"${jcRoster[d].includes(k)?' checked':''} onchange="jcSetRoster('${k}',${d},this.checked)" aria-label="${esc(names[i])} works ${full[d]}"></label>`).join('')
       +`<input class="mx" type="number" inputmode="numeric" min="0" max="8" step="1" value="${jcCapFor(k)}" onchange="jcSetCap('${k}',this.value)" aria-label="${esc(names[i])} max jobs a day (0 to 8)">`).join('')
-    +`</div><div class="jcrnote">Tick the days each person works. Unticked days show them greyed out as Off. Max jobs is the most jobs a day (0-8).</div>`;
+    // Total row: each day's capacity (jcWdCap), the same number the day title and day strip count against.
+    +`<div class="n tot">Total</div>`+order.map(d=>`<div class="tot" id="jcRTot${d}" title="${full[d]}: most jobs that day">${jcWdCap(d)}</div>`).join('')+`<div class="tot"></div>`
+    +`</div><div class="jcrnote">Tick the days each person works. Unticked days show them greyed out as Off. Max jobs is the most jobs a day (0-8). Total is each day's capacity: the Max jobs of everyone ticked that day, added up.</div>`;
+}
+// Refresh the Total row in place, so it moves the moment a box is ticked or a Max jobs number changes (the full redraw waits on a reload).
+function jcRosterTotals(){
+  for(let d=0;d<7;d++){const el=document.getElementById('jcRTot'+d);if(el)el.textContent=jcWdCap(d);}
 }
 function jcSetRoster(k,d,on){
   jcRoster[d]=JC_ALL.filter(x=>x===k?on:jcRoster[d].includes(x));
   jcRosterSaved=true;
+  jcRosterTotals();
   saveJcRoster();
   renderJobCount();
 }
@@ -3007,6 +3018,7 @@ function jcSetCap(k,raw){
   if(n===null){renderJcRoster();return;} // rejected: put the saved number back
   if(n===jcCapFor(k)&&jcCapSaved[k]!==undefined)return;
   jcCapSaved={...window.jcCapSnapshot(),[k]:n};
+  jcRosterTotals();
   saveJcCap();
   renderJobCount();
 }
